@@ -106,7 +106,7 @@ The full list of options is at the top of
 server thread (end of tick)            worker thread                          browser
 ─────────────────────────────          ───────────────────────────            ─────────────────────────────
 CreateExtractor                        FlatOverlay ──► BlueMap MarkerSets ──► markers.json / SSE ──► flat
-  Create.RAILWAYS graphs/trains  ──►     (lines, POIs, HTML labels)
+  Create.RAILWAYS graphs/trains  ──►     (border+main lines, badges, tags)
   → immutable Snapshots                WebOverlay  ──► webroot JSON files  ──► trackoverlay.js ──► 3D (three.js)
 ```
 
