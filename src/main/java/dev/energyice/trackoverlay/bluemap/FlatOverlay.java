@@ -1,11 +1,11 @@
 package dev.energyice.trackoverlay.bluemap;
 
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 
+import com.flowpowered.math.vector.Vector2i;
 import com.flowpowered.math.vector.Vector3d;
 
 import de.bluecolored.bluemap.api.BlueMapMap;
@@ -13,10 +13,10 @@ import de.bluecolored.bluemap.api.markers.HtmlMarker;
 import de.bluecolored.bluemap.api.markers.LineMarker;
 import de.bluecolored.bluemap.api.markers.Marker;
 import de.bluecolored.bluemap.api.markers.MarkerSet;
-import de.bluecolored.bluemap.api.markers.POIMarker;
 import de.bluecolored.bluemap.api.math.Color;
 import de.bluecolored.bluemap.api.math.Line;
 import dev.energyice.trackoverlay.OverlayConfig;
+import dev.energyice.trackoverlay.model.Palette;
 import dev.energyice.trackoverlay.model.Snapshots;
 import dev.energyice.trackoverlay.model.Snapshots.LiveLayer;
 import dev.energyice.trackoverlay.model.Snapshots.LiveSnapshot;
@@ -25,39 +25,36 @@ import dev.energyice.trackoverlay.model.Snapshots.TrackPath;
 import dev.energyice.trackoverlay.model.Snapshots.TrackSnapshot;
 
 /**
- * The flat overlay: Create's track graph as regular BlueMap markers. Line markers ignore the depth buffer so the
- * tracks stay visible on top of terrain, roofs and tunnels in the top-down view. The 3D overlay script hides the
- * line markers again while the perspective / free-flight view is active.
+ * The marker part of the overlay, styled after Create's train map on Xaero's / JourneyMap: every element is drawn in
+ * its assigned color with a border in a deep shade of that same color (never plain black).
+ * <ul>
+ * <li>Tracks and train bodies are pairs of line markers: a wider border line below a main line. The web script shows
+ * them when zoomed far out and replaces them with pixel-art tiles (flat view) or geometry (3D view) up close.</li>
+ * <li>Stations are pixel-art badges, trains get a name tag.</li>
+ * </ul>
  */
 public final class FlatOverlay {
 
-	/** Marker set ids, also used by the 3D overlay script to find them. */
+	/** Marker set ids, also used by the web script to find them. */
 	public static final String TRACK_SET = "create-tracks";
 	public static final String TRAIN_SET = "create-trains";
 
 	private static final String TRACK_PREFIX = "track-";
 	private static final String STATION_PREFIX = "station-";
 	private static final String TRAIN_PREFIX = "train-";
-	private static final String TRAIN_LABEL_SUFFIX = "-label";
+	/** Suffix of the border line below a main line. The web script orders and hides these. */
+	public static final String BORDER_SUFFIX = "-border";
+	private static final String LABEL_SUFFIX = "-label";
 
-	public static final String STATION_ICON = WebOverlay.ASSET_PATH + "station.svg";
+	public record Settings(int trackWidth, boolean stations, boolean trains, int trainWidth, boolean defaultHidden) {
 
-	/**
-	 * @param trackColor 'network' or a CSS color
-	 * @param customIcons whether the bundled station icon was installed into the webroot
-	 */
-	public record Settings(String trackColor, int trackWidth, boolean stations, boolean trains, int trainWidth,
-						   boolean defaultHidden, boolean customIcons) {
-
-		public static Settings fromConfig(boolean customIcons) {
+		public static Settings fromConfig() {
 			return new Settings(
-				OverlayConfig.FLAT_TRACK_COLOR.get(),
 				OverlayConfig.FLAT_TRACK_WIDTH.get(),
 				OverlayConfig.FLAT_STATIONS.get(),
 				OverlayConfig.FLAT_TRAINS.get(),
 				OverlayConfig.FLAT_TRAIN_WIDTH.get(),
-				OverlayConfig.FLAT_DEFAULT_HIDDEN.get(),
-				customIcons);
+				OverlayConfig.FLAT_DEFAULT_HIDDEN.get());
 		}
 	}
 
@@ -72,42 +69,45 @@ public final class FlatOverlay {
 	// ------------------------------------------------------------------------------------------------------------
 
 	public void updateTracks(Map<String, List<BlueMapMap>> mapsByDim, TrackSnapshot snapshot) {
-		String colorSetting = settings.trackColor().trim();
-		Color fixedColor = colorSetting.equalsIgnoreCase("network") ? null : parseColor(colorSetting);
 		int width = settings.trackWidth();
 
 		mapsByDim.forEach((dim, maps) -> {
 			TrackLayer layer = snapshot.dimensions().get(dim);
 			List<TrackPath> paths = layer == null ? List.of() : layer.paths();
 
-			Set<String> keys = new HashSet<>();
-			Map<String, Marker> markers = new java.util.HashMap<>();
+			Map<String, Marker> markers = new HashMap<>();
 			for (TrackPath path : paths) {
+				Palette palette = Palette.of(path.color());
+				Line line = line(path.points(), 0.2);
+				String label = "Track network " + path.graphId();
+				String detail = "<b>Track network " + path.graphId() + "</b><br>" + Math.round(path.length()) + " blocks";
 				String key = TRACK_PREFIX + path.id();
-				keys.add(key);
-				markers.put(key, trackMarker(path, fixedColor != null ? fixedColor : new Color(path.color(), 1f), width));
+				markers.put(key + BORDER_SUFFIX, line(line, label, detail, palette.outline(), width + 4));
+				markers.put(key, line(line, label, detail, palette.main(), width));
 			}
 
 			for (BlueMapMap map : maps) {
 				MarkerSet set = trackSet(map);
-				set.getMarkers().keySet().removeIf(k -> k.startsWith(TRACK_PREFIX) && !keys.contains(k));
+				set.getMarkers().keySet().removeIf(k -> k.startsWith(TRACK_PREFIX) && !markers.containsKey(k));
 				set.getMarkers().putAll(markers);
 			}
 		});
 	}
 
-	private static LineMarker trackMarker(TrackPath path, Color color, int width) {
-		double[] p = path.points();
+	private static Line line(double[] p, double yOffset) {
 		Line.Builder line = Line.builder();
 		for (int i = 0; i < p.length; i += 3)
-			line.addPoint(new Vector3d(p[i], p[i + 1] + 0.2, p[i + 2]));
+			line.addPoint(new Vector3d(p[i], p[i + 1] + yOffset, p[i + 2]));
+		return line.build();
+	}
 
+	private static LineMarker line(Line line, String label, String detail, int rgb, int width) {
 		return LineMarker.builder()
-			.label("Track network " + path.graphId())
-			.detail("<b>Track network " + path.graphId() + "</b><br>" + Math.round(path.length()) + " blocks")
-			.line(line.build())
+			.label(label)
+			.detail(detail)
+			.line(line)
 			.centerPosition()
-			.lineColor(color)
+			.lineColor(new Color(rgb, 1f))
 			.lineWidth(width)
 			.depthTestEnabled(false)
 			.listed(false)
@@ -119,22 +119,23 @@ public final class FlatOverlay {
 	// ------------------------------------------------------------------------------------------------------------
 
 	public void updateLive(Map<String, List<BlueMapMap>> mapsByDim, LiveSnapshot snapshot) {
-		boolean showTrains = settings.trains();
-		boolean showStations = settings.stations();
-		int trainWidth = settings.trainWidth();
-
 		mapsByDim.forEach((dim, maps) -> {
 			LiveLayer layer = snapshot.dimensions().get(dim);
 
-			Map<String, Marker> trainMarkers = new java.util.HashMap<>();
-			if (showTrains && layer != null)
+			Map<String, Marker> trainMarkers = new HashMap<>();
+			if (settings.trains() && layer != null)
 				for (Snapshots.Train train : layer.trains()) {
-					trainMarkers.put(TRAIN_PREFIX + train.id(), trainBody(train, trainWidth));
-					trainMarkers.put(TRAIN_PREFIX + train.id() + TRAIN_LABEL_SUFFIX, trainLabel(train));
+					Palette palette = Palette.of(train.color());
+					Line body = trainLine(train);
+					String key = TRAIN_PREFIX + train.id();
+					String detail = trainDetail(train);
+					trainMarkers.put(key + BORDER_SUFFIX, line(body, train.name(), detail, palette.outline(), settings.trainWidth() + 4));
+					trainMarkers.put(key, line(body, train.name(), detail, palette.main(), settings.trainWidth()));
+					trainMarkers.put(key + LABEL_SUFFIX, trainLabel(train, palette));
 				}
 
-			Map<String, Marker> stationMarkers = new java.util.HashMap<>();
-			if (showStations && layer != null)
+			Map<String, Marker> stationMarkers = new HashMap<>();
+			if (settings.stations() && layer != null)
 				for (Snapshots.Station station : layer.stations())
 					stationMarkers.put(STATION_PREFIX + station.id(), stationMarker(station));
 
@@ -150,38 +151,32 @@ public final class FlatOverlay {
 		});
 	}
 
-	private static LineMarker trainBody(Snapshots.Train train, int width) {
+	private static Line trainLine(Snapshots.Train train) {
 		Line.Builder line = Line.builder();
 		for (Snapshots.Carriage c : train.carriages()) {
 			line.addPoint(new Vector3d(c.front()[0], c.front()[1] + 1, c.front()[2]));
 			line.addPoint(new Vector3d(c.back()[0], c.back()[1] + 1, c.back()[2]));
 		}
-		return LineMarker.builder()
-			.label(train.name())
-			.detail(trainDetail(train))
-			.line(line.build())
-			.centerPosition()
-			.lineColor(new Color(train.color(), 1f))
-			.lineWidth(width)
-			.depthTestEnabled(false)
-			.listed(false)
-			.build();
+		return line.build();
 	}
 
-	private static HtmlMarker trainLabel(Snapshots.Train train) {
-		double[] front = train.carriages().get(0).front();
-		String css = String.format(Locale.ROOT, "#%06x", train.color());
-		String html = "<div class=\"cto-train-label" + (train.derailed() ? " cto-derailed" : "") + "\" style=\"--cto-color:"
-			+ css + "\"><span class=\"cto-dot\"></span>" + escape(train.name())
-			+ (Math.abs(train.speed()) > 0.05
+	private static HtmlMarker trainLabel(Snapshots.Train train, Palette palette) {
+		// anchor the tag at the northernmost point, so it sits above the train in the flat view
+		double[] top = train.carriages().get(0).front();
+		for (Snapshots.Carriage c : train.carriages())
+			for (double[] p : new double[][] { c.front(), c.back() })
+				if (p[2] < top[2])
+					top = p;
+		String speed = Math.abs(train.speed()) > 0.05
 			? "<span class=\"cto-speed\">" + String.format(Locale.ROOT, "%.0f m/s", Math.abs(train.speed())) + "</span>"
-			: "")
-			+ "</div>";
+			: "";
+		String html = "<div class=\"cto-tag" + (train.derailed() ? " cto-derailed" : "") + "\" style=\"" + vars(palette) + "\">"
+			+ "<span class=\"cto-name\">" + escape(train.name()) + "</span>" + speed + "</div>";
 		return HtmlMarker.builder()
 			.label(train.name())
-			.position(front[0], front[1] + 1.5, front[2])
+			.position(top[0], top[1] + 2.5, top[2] - 1.5)
 			.html(html)
-			.anchor(new com.flowpowered.math.vector.Vector2i(0, 0))
+			.anchor(new Vector2i(0, 0))
 			.styleClasses("cto-train")
 			.listed(true)
 			.build();
@@ -200,19 +195,74 @@ public final class FlatOverlay {
 		return sb.toString();
 	}
 
-	private POIMarker stationMarker(Snapshots.Station station) {
-		POIMarker.Builder b = POIMarker.builder()
+	private static HtmlMarker stationMarker(Snapshots.Station station) {
+		Palette palette = Palette.of(station.color());
+		String html = "<div class=\"cto-station-badge\" style=\"" + vars(palette) + "\">"
+			+ stationIcon(palette)
+			+ "<div class=\"cto-tag cto-station-name\"><span class=\"cto-name\">" + escape(station.name()) + "</span>"
+			+ (station.presentTrain() != null ? "<span class=\"cto-speed\">" + escape(station.presentTrain()) + "</span>" : "")
+			+ "</div></div>";
+		return HtmlMarker.builder()
 			.label(station.name())
 			.position(station.x(), station.y() + 1, station.z())
-			.detail("<b>" + escape(station.name()) + "</b>"
-				+ (station.presentTrain() != null ? "<br>Train: " + escape(station.presentTrain()) : ""))
+			.html(html)
+			.anchor(new Vector2i(0, 0))
 			.styleClasses("cto-station")
-			.listed(true);
-		if (settings.customIcons())
-			b.icon(STATION_ICON, 12, 12);
-		else
-			b.defaultIcon();
-		return b.build();
+			.listed(true)
+			.build();
+	}
+
+	/**
+	 * Pixel-art station badge: a little train front on a raised plate. O = border, L = light, M = main, S = side.
+	 */
+	private static final String[] STATION_PIXELS = {
+		".OOOOOOOOO.",
+		"OLLLLLLLLLO",
+		"OLMMMMMMMLO",
+		"OLMLLLLLMLO",
+		"OLMLLLLLMLO",
+		"OLMMMMMMMLO",
+		"OLMOMMMOMLO",
+		"OLMMMMMMMLO",
+		"OLLMOLOMLLO",
+		"OSSSSSSSSSO",
+		"OSSSSSSSSSO",
+		".OOOOOOOOO.",
+	};
+
+	static String stationIcon(Palette palette) {
+		int scale = 2;
+		StringBuilder svg = new StringBuilder();
+		svg.append("<svg class=\"cto-station-icon\" xmlns=\"http://www.w3.org/2000/svg\" shape-rendering=\"crispEdges\" width=\"")
+			.append(STATION_PIXELS[0].length() * scale).append("\" height=\"").append(STATION_PIXELS.length * scale)
+			.append("\" viewBox=\"0 0 ").append(STATION_PIXELS[0].length()).append(' ').append(STATION_PIXELS.length).append("\">");
+		for (int y = 0; y < STATION_PIXELS.length; y++) {
+			String row = STATION_PIXELS[y];
+			int x = 0;
+			while (x < row.length()) {
+				char c = row.charAt(x);
+				int run = 1;
+				while (x + run < row.length() && row.charAt(x + run) == c)
+					run++;
+				int rgb = switch (c) {
+					case 'O' -> palette.outline();
+					case 'L' -> palette.light();
+					case 'M' -> palette.main();
+					case 'S' -> palette.side();
+					default -> -1;
+				};
+				if (rgb >= 0)
+					svg.append("<rect x=\"").append(x).append("\" y=\"").append(y).append("\" width=\"").append(run)
+						.append("\" height=\"1\" fill=\"").append(Palette.css(rgb)).append("\"/>");
+				x += run;
+			}
+		}
+		return svg.append("</svg>").toString();
+	}
+
+	private static String vars(Palette p) {
+		return "--cto-main:" + Palette.css(p.main()) + ";--cto-light:" + Palette.css(p.light()) + ";--cto-side:"
+			+ Palette.css(p.side()) + ";--cto-outline:" + Palette.css(p.outline());
 	}
 
 	// ------------------------------------------------------------------------------------------------------------
@@ -233,14 +283,6 @@ public final class FlatOverlay {
 			.defaultHidden(settings.defaultHidden())
 			.sorting(101)
 			.build());
-	}
-
-	private static Color parseColor(String css) {
-		try {
-			return new Color(css);
-		} catch (RuntimeException e) {
-			return new Color(0xF5A623, 1f);
-		}
 	}
 
 	static String escape(String s) {

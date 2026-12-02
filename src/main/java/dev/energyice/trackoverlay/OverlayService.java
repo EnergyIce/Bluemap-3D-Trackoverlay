@@ -59,7 +59,7 @@ public final class OverlayService {
 	private void onBlueMapEnable(BlueMapAPI api) {
 		this.api = api;
 		boolean assets = OverlayConfig.WEB_INSTALL_SCRIPT.get();
-		this.flat = OverlayConfig.FLAT_ENABLED.get() ? new FlatOverlay(FlatOverlay.Settings.fromConfig(assets)) : null;
+		this.flat = OverlayConfig.FLAT_ENABLED.get() ? new FlatOverlay(FlatOverlay.Settings.fromConfig()) : null;
 		this.web = OverlayConfig.WEB_ENABLED.get() ? new WebOverlay(api.getWebApp()) : null;
 		if (assets)
 			WebOverlay.installAssets(api.getWebApp());
@@ -94,7 +94,7 @@ public final class OverlayService {
 				if (signature != lastTrackSignature) {
 					lastTrackSignature = signature;
 					tracks = new TrackSnapshot(++trackVersion,
-						CreateExtractor.extractTracks(OverlayConfig.CURVE_SAMPLE_SPACING.get()));
+						CreateExtractor.extractTracks(OverlayConfig.CURVE_SAMPLE_SPACING.get(), OverlayConfig.trackColorOverride()));
 					lastTracks = tracks;
 				}
 			} catch (RuntimeException e) {
@@ -105,7 +105,7 @@ public final class OverlayService {
 		LiveSnapshot live = null;
 		if (updateLive) {
 			try {
-				live = new LiveSnapshot(System.currentTimeMillis(), CreateExtractor.extractLive());
+				live = new LiveSnapshot(System.currentTimeMillis(), CreateExtractor.extractLive(OverlayConfig.trackColorOverride()));
 			} catch (RuntimeException e) {
 				TrackOverlayMod.LOGGER.warn("Failed to read Create trains", e);
 			}

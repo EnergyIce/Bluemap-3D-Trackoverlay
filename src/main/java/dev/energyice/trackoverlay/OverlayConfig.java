@@ -50,7 +50,8 @@ public final class OverlayConfig {
 			.comment("Line width of tracks in pixels.")
 			.defineInRange("trackWidth", 3, 1, 32);
 		FLAT_TRACK_COLOR = b
-			.comment("Track color: 'network' to color each track network differently, or a CSS color like '#f5a623'.")
+			.comment("Track color: 'network' to use each network's own color, or a hex color like '#7c57d4'.",
+				"Borders, side faces and shadows are derived from this color, in the flat and the 3D overlay.")
 			.define("trackColor", "network");
 		FLAT_STATIONS = b
 			.comment("Show stations as POI markers.")
@@ -73,6 +74,19 @@ public final class OverlayConfig {
 		b.pop();
 
 		SPEC = b.build();
+	}
+
+	/** The configured fixed track color, or {@code null} for per-network colors. */
+	public static Integer trackColorOverride() {
+		String value = FLAT_TRACK_COLOR.get().trim();
+		if (value.equalsIgnoreCase("network"))
+			return null;
+		try {
+			return Integer.parseInt(value.startsWith("#") ? value.substring(1) : value, 16) & 0xFFFFFF;
+		} catch (NumberFormatException e) {
+			TrackOverlayMod.LOGGER.warn("Invalid trackColor '{}', using network colors", value);
+			return null;
+		}
 	}
 
 	private OverlayConfig() {}

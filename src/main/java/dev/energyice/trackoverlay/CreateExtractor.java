@@ -76,11 +76,14 @@ public final class CreateExtractor {
 	// Track geometry
 	// ------------------------------------------------------------------------------------------------------------
 
-	public static Map<String, TrackLayer> extractTracks(double sampleSpacing) {
+	/**
+	 * @param colorOverride fixed RGB color for every network, or {@code null} to use each network's own color
+	 */
+	public static Map<String, TrackLayer> extractTracks(double sampleSpacing, Integer colorOverride) {
 		Map<String, List<TrackPath>> byDim = new HashMap<>();
 
 		for (TrackGraph graph : Create.RAILWAYS.trackNetworks.values()) {
-			int color = graph.color == null ? 0x3FA7E0 : graph.color.getRGB() & 0xFFFFFF;
+			int color = networkColor(graph, colorOverride);
 			String graphId = shortId(graph.id);
 
 			// collect each undirected edge once, keyed by node identity
@@ -190,7 +193,7 @@ public final class CreateExtractor {
 	// Live state
 	// ------------------------------------------------------------------------------------------------------------
 
-	public static Map<String, LiveLayer> extractLive() {
+	public static Map<String, LiveLayer> extractLive(Integer colorOverride) {
 		Map<String, List<Snapshots.Train>> trains = new HashMap<>();
 		Map<String, List<Snapshots.Signal>> signals = new HashMap<>();
 		Map<String, List<Snapshots.Station>> stations = new HashMap<>();
@@ -232,6 +235,7 @@ public final class CreateExtractor {
 
 		for (TrackGraph graph : Create.RAILWAYS.trackNetworks.values()) {
 			String graphId = shortId(graph.id);
+			int color = networkColor(graph, colorOverride);
 
 			for (GlobalStation station : graph.getPoints(EdgePointType.STATION)) {
 				Located loc = locate(graph, station);
@@ -239,7 +243,7 @@ public final class CreateExtractor {
 					continue;
 				Train present = station.getPresentTrain();
 				stations.computeIfAbsent(loc.dimension, d -> new ArrayList<>()).add(new Snapshots.Station(
-					station.id.toString(), station.name, graphId, loc.pos.x, loc.pos.y, loc.pos.z,
+					station.id.toString(), station.name, graphId, color, loc.pos.x, loc.pos.y, loc.pos.z,
 					present == null || present.name == null ? null : present.name.getString()));
 			}
 
@@ -299,6 +303,12 @@ public final class CreateExtractor {
 	}
 
 	// ------------------------------------------------------------------------------------------------------------
+
+	private static int networkColor(TrackGraph graph, Integer colorOverride) {
+		if (colorOverride != null)
+			return colorOverride;
+		return graph.color == null ? 0x7C57D4 : graph.color.getRGB() & 0xFFFFFF;
+	}
 
 	private static String dimensionOf(TrackNode node) {
 		ResourceKey<Level> dim = node.getLocation().getDimension();

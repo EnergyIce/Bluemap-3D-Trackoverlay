@@ -24,7 +24,8 @@ public final class Snapshots {
 		}
 	}
 
-	public record Station(String id, String name, String graphId, double x, double y, double z, String presentTrain) {}
+	public record Station(String id, String name, String graphId, int color, double x, double y, double z,
+						  String presentTrain) {}
 
 	/**
 	 * @param states signal state per direction (RED, YELLOW, GREEN, INVALID)

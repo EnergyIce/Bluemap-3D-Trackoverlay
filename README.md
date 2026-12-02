@@ -9,25 +9,43 @@ A server-side NeoForge mod that draws [Create](https://github.com/Creators-of-Cr
 
 *(Previews are rendered from synthetic test data without map tiles.)*
 
-## What it does
+## Style
 
-**Flat overlay** (BlueMap marker API, every view)
-- Track network as line markers, junction-free stretches merged into single lines, colored per network
-  (or one fixed color). Depth test is off, so tracks stay visible under roofs and in tunnels.
-- Stations as POI markers, showing the train currently at the platform.
-- Trains as colored line segments with a live name / speed label, plus a popup with destination, current station and
-  carriage count. Derailed trains are flagged.
-- Two toggleable marker sets in the BlueMap menu: **Create Tracks** and **Create Trains**.
+The look follows Create's own train map on Xaero's World Map / JourneyMap: chunky pixel-art track with a raised,
+darker side face, and little oblique train sprites. One difference: **every border is a deep shade of the element's
+own assigned color**, never black. Each element derives five shades from one color (network color for tracks and
+stations, the train's map color for trains, the aspect color for signals):
 
-**3D overlay** (webapp script, perspective and free-flight views)
-- Rails and sleepers built as real geometry along Create's curves, including banking and slopes. Curved track is
-  drawn too, even though BlueMap can't render it itself (Create renders curves with a block entity renderer).
-- Signal lamps on both sides of the track, colored by their live state.
-- Train bodies per carriage, moving smoothly between updates.
-- Uses the depth buffer, so the overlay is hidden behind terrain like real blocks.
-- The flat line markers are hidden while the 3D overlay is shown. When you zoom far out in perspective view
-  (default: more than 700 blocks), the flat lines come back.
-- The 3D geometry belongs to the same marker sets, so the BlueMap menu toggles both overlays together.
+| shade | used for |
+|---|---|
+| main | track surface, car body, lamp |
+| light | car roofs and windows, rails, highlights |
+| side | the darker "south face" that makes the track look raised |
+| shadow | lower track passing under a higher one |
+| outline | the border around everything |
+
+**Flat view** (zoomed in)
+- Track is rasterized into pixel-art tiles (default 2 map pixels per block): surface, side face, and a colored border.
+  Junctions at the same height merge. A higher track (bridge or viaduct) is drawn over a lower one and casts a
+  shadow on it.
+- Trains are oblique pixel sprites per carriage (roof, windowed side, darker base, colored border) that rotate with
+  the track in 16 directions and glide between updates. Derailed trains spin, like on Create's map.
+- Signals are small pixel lamps beside the track in their live aspect color.
+- Stations are pixel-art badges in the network color, and their name tag appears on hover. Trains carry a name and
+  speed tag in their own colors.
+
+**3D view** (perspective / free flight, zoomed in) — an interpretation of the same style
+- A track bed in the network color sits on a wider border plate in the outline shade, with sleepers in the side
+  shade and rails in the light shade. It follows Create's curves, banking and slopes, including curved track that
+  BlueMap can't render itself.
+- Each carriage is drawn as a car body: light roof, windowed sides in the train color, darker base belt, and edges
+  outlined in the deep shade of the train color.
+- Signal posts carry lamp heads in the live aspect color.
+- It uses the depth buffer, so terrain hides it like real blocks.
+
+**Zoomed far out** (either view) the overlay switches to BlueMap line markers: a wider border line in the outline
+shade under the main line. The two marker sets **Create Tracks** and **Create Trains** in the BlueMap menu toggle
+everything.
 
 Track geometry is only rebuilt when the graph topology changes. Live data (trains, signals, stations) is updated every
 second by default.
@@ -66,17 +84,17 @@ cache these files for long.
 | `flat.enabled` | `true` | BlueMap marker overlay |
 | `flat.defaultHidden` | `false` | Marker sets start hidden |
 | `flat.trackWidth` | `3` | Track line width (px) |
-| `flat.trackColor` | `"network"` | `network` or a CSS color such as `#f5a623` |
-| `flat.stations` / `flat.trains` | `true` | Station POIs / train markers |
+| `flat.trackColor` | `"network"` | `network`, or one hex color for every network (e.g. Create's purple `#7c57d4`). All shades and borders derive from it |
+| `flat.stations` / `flat.trains` | `true` | Station badges / train markers |
 | `flat.trainWidth` | `7` | Train line width (px) |
 | `web3d.enabled` | `true` | Write the JSON data for the 3D overlay |
 | `web3d.installScript` | `true` | Install the web assets and register them with BlueMap |
 
-You can tune the 3D look in the browser by defining `window.CreateTrackOverlay` before the script loads, for example
+You can tune the web layers in the browser by defining `window.CreateTrackOverlay` before the script loads, for example
 from your own script registered in BlueMap's `webapp.conf`:
 
 ```js
-window.CreateTrackOverlay = { railColor: "#c0c0c0", far: 1000, sleeperColor: "#5a4030", trains: true, signals: true };
+window.CreateTrackOverlay = { pixelScale: 2, flatFar: 1000, far: 700, trains: true, signals: true };
 ```
 
 The full list of options is at the top of
@@ -111,4 +129,6 @@ The jar lands in `build/libs/`. `./gradlew test` runs the overlay output tests. 
 
 - Track networks that cross dimensions through portals are drawn per dimension. The portal edge itself is skipped.
 - Signal-block occupancy coloring isn't shown yet. Signal lamps and trains are.
-- Train bodies are boxes sized from bogey positions, not the actual contraption blocks.
+- Train sprites and car bodies are sized from bogey positions, not the actual contraption blocks.
+- Pixel tiles cost about 256 KB of memory each (128×128 blocks at the default scale), and only tiles that contain
+  track are created.
