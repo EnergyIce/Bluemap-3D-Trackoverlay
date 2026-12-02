@@ -1,0 +1,43 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "${mod_license}"
+issueTrackerURL = "https://github.com/EnergyIce/Bluemap-3D-Trackoverlay/issues"
+
+[[mods]]
+modId = "${mod_id}"
+version = "${mod_version}"
+displayName = "${mod_name}"
+authors = "${mod_authors}"
+displayURL = "https://github.com/EnergyIce/Bluemap-3D-Trackoverlay"
+description = '''
+Server-side BlueMap addon that draws Create's live train track graph (tracks, stations, signals and trains)
+on the BlueMap web map: a flat marker overlay for the top-down view and a 3D overlay for the perspective view.
+'''
+
+[[dependencies.${mod_id}]]
+modId = "neoforge"
+type = "required"
+versionRange = "${neo_version_range}"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.${mod_id}]]
+modId = "minecraft"
+type = "required"
+versionRange = "${minecraft_version_range}"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.${mod_id}]]
+modId = "create"
+type = "required"
+versionRange = "${create_version_range}"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.${mod_id}]]
+modId = "bluemap"
+type = "optional"
+versionRange = "[5.0,)"
+ordering = "AFTER"
+side = "SERVER"
