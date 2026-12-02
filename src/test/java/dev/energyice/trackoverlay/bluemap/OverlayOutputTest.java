@@ -22,6 +22,7 @@ import de.bluecolored.bluemap.api.WebApp;
 import de.bluecolored.bluemap.api.gson.MarkerGson;
 import de.bluecolored.bluemap.api.markers.LineMarker;
 import de.bluecolored.bluemap.api.markers.MarkerSet;
+import dev.energyice.trackoverlay.model.Palette;
 import dev.energyice.trackoverlay.model.Snapshots;
 import dev.energyice.trackoverlay.model.Snapshots.LiveLayer;
 import dev.energyice.trackoverlay.model.Snapshots.LiveSnapshot;
@@ -50,7 +51,7 @@ class OverlayOutputTest {
 		TrackSnapshot tracks = new TrackSnapshot(3, Map.of(DIM, new TrackLayer(network())));
 		LiveSnapshot live = new LiveSnapshot(1_700_000_000_000L, Map.of(DIM, liveLayer()));
 
-		FlatOverlay flat = new FlatOverlay(new FlatOverlay.Settings("network", 3, true, true, 7, false, true));
+		FlatOverlay flat = new FlatOverlay(new FlatOverlay.Settings(3, true, true, 7, false));
 		flat.updateTracks(maps, tracks);
 		flat.updateLive(maps, live);
 
@@ -61,8 +62,8 @@ class OverlayOutputTest {
 		// --- flat overlay markers
 		MarkerSet trackSet = markerSets.get(FlatOverlay.TRACK_SET);
 		MarkerSet trainSet = markerSets.get(FlatOverlay.TRAIN_SET);
-		assertEquals(network().size() + 2, trackSet.getMarkers().size(), "one line per path + 2 stations");
-		assertEquals(4, trainSet.getMarkers().size(), "line + label per train");
+		assertEquals(network().size() * 2 + 2, trackSet.getMarkers().size(), "border + main line per path + 2 stations");
+		assertEquals(6, trainSet.getMarkers().size(), "border + main line + label per train");
 		LineMarker line = (LineMarker) trackSet.getMarkers().get("track-a1b2c3d4-0");
 		assertFalse(line.isDepthTestEnabled());
 		assertEquals(network().get(0).pointCount(), line.getLine().getPointCount());
@@ -88,6 +89,26 @@ class OverlayOutputTest {
 		flat.updateLive(maps, new LiveSnapshot(0, Map.of()));
 		assertTrue(trainSet.getMarkers().isEmpty());
 		assertTrue(trackSet.getMarkers().keySet().stream().noneMatch(k -> k.startsWith("station-")));
+	}
+
+	@Test
+	void bordersAreShadesOfTheAssignedColor() {
+		Palette p = Palette.of(0x3FA7E0);
+		assertEquals(0x3FA7E0, p.main());
+		assertTrue(p.outline() != 0 && p.outline() != 0x3FA7E0, "outline is a colored shade, not black");
+		float[] main = Palette.toHslForTest(p.main()), outline = Palette.toHslForTest(p.outline());
+		assertEquals(main[0], outline[0], 0.02f, "same hue");
+		assertTrue(outline[2] < main[2] && outline[1] > 0.3f, "darker but still saturated");
+		LineMarker border = (LineMarker) markers().get(FlatOverlay.TRACK_SET).getMarkers().get("track-a1b2c3d4-0" + FlatOverlay.BORDER_SUFFIX);
+		assertEquals(p.outline(), border.getLineColor().getRed() << 16 | border.getLineColor().getGreen() << 8 | border.getLineColor().getBlue());
+	}
+
+	private static Map<String, MarkerSet> markers() {
+		Map<String, MarkerSet> sets = new HashMap<>();
+		BlueMapMap map = fakeMap("world", sets);
+		new FlatOverlay(new FlatOverlay.Settings(3, true, true, 7, false))
+			.updateTracks(Map.of(DIM, List.of(map)), new TrackSnapshot(1, Map.of(DIM, new TrackLayer(network()))));
+		return sets;
 	}
 
 	@Test
@@ -131,6 +152,12 @@ class OverlayOutputTest {
 		List<double[]> otherNormals = new ArrayList<>();
 		for (double z = 40; z <= 120; z += 8) add(other, otherNormals, 10, y, z, 0);
 		paths.add(path("ffee0011-0", "ffee0011", 0xE0484A, other, otherNormals));
+
+		// a viaduct of the second network crossing the loop 8 blocks higher
+		List<double[]> bridge = new ArrayList<>();
+		List<double[]> bridgeNormals = new ArrayList<>();
+		for (double z = -50; z <= 40; z += 10) add(bridge, bridgeNormals, 45.5, y + 8, z, 0);
+		paths.add(path("ffee0011-1", "ffee0011", 0xE0484A, bridge, bridgeNormals));
 		return paths;
 	}
 
@@ -167,8 +194,8 @@ class OverlayOutputTest {
 			new Snapshots.Signal("s1", 50, 64, -20, 1, 0, new String[] { "GREEN", "RED" }),
 			new Snapshots.Signal("s2", 10, 64, 20, -1, 0, new String[] { "YELLOW", "INVALID" }));
 		List<Snapshots.Station> stations = List.of(
-			new Snapshots.Station("st1", "Central", "a1b2c3d4", 30, 64, 20, null),
-			new Snapshots.Station("st2", "Depot", "ffee0011", 10, 64, 100, "Freight"));
+			new Snapshots.Station("st1", "Central", "a1b2c3d4", 0x3FA7E0, 30, 64, 20, null),
+			new Snapshots.Station("st2", "Depot", "ffee0011", 0xE0484A, 10, 64, 100, "Freight"));
 		return new LiveLayer(trains, signals, stations);
 	}
 

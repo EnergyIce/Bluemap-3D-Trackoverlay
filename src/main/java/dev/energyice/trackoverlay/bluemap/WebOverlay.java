@@ -27,7 +27,7 @@ import dev.energyice.trackoverlay.model.Snapshots.TrackSnapshot;
  * Feeds the 3D overlay: installs the webapp script and writes per-map JSON files into BlueMap's webroot.
  *
  * <pre>
- * &lt;webroot&gt;/assets/bluemap_trackoverlay/trackoverlay.js|css, station.svg
+ * &lt;webroot&gt;/assets/bluemap_trackoverlay/trackoverlay.js|css
  * &lt;webroot&gt;/assets/bluemap_trackoverlay/data/&lt;mapId&gt;/tracks.json   rewritten when the graph changes
  * &lt;webroot&gt;/assets/bluemap_trackoverlay/data/&lt;mapId&gt;/live.json     rewritten every live update
  * </pre>
@@ -35,8 +35,8 @@ import dev.energyice.trackoverlay.model.Snapshots.TrackSnapshot;
 public final class WebOverlay {
 
 	public static final String ASSET_PATH = "assets/bluemap_trackoverlay/";
-	private static final String[] ASSETS = { "trackoverlay.js", "trackoverlay.css", "station.svg" };
-	private static final int FORMAT = 1;
+	private static final String[] ASSETS = { "trackoverlay.js", "trackoverlay.css" };
+	private static final int FORMAT = 2;
 
 	private final WebApp webApp;
 
@@ -177,6 +177,7 @@ public final class WebOverlay {
 					w.name("id").value(s.id());
 					w.name("name").value(s.name());
 					w.name("network").value(s.graphId());
+					w.name("color").value(hex(s.color()));
 					w.name("pos");
 					numbers(w, new double[] { s.x(), s.y(), s.z() }, 3);
 					if (s.presentTrain() != null)
