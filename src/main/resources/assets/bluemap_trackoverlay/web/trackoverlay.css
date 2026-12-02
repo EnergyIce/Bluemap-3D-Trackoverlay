@@ -1,0 +1,47 @@
+/* BlueMap Create Track Overlay */
+
+.bm-marker-html.cto-train {
+	pointer-events: none;
+}
+
+.cto-train-label {
+	--cto-color: #3fa7e0;
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35em;
+	transform: translate(-50%, calc(-100% - 6px));
+	padding: 0.15em 0.55em 0.15em 0.4em;
+	border-radius: 999px;
+	border-left: 3px solid var(--cto-color);
+	background: rgba(20, 22, 26, 0.82);
+	color: #f2f2f2;
+	font: 600 12px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+	white-space: nowrap;
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+
+.cto-train-label .cto-dot {
+	width: 0.6em;
+	height: 0.6em;
+	border-radius: 50%;
+	background: var(--cto-color);
+	flex: none;
+}
+
+.cto-train-label .cto-speed {
+	color: #b9bdc3;
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+}
+
+.cto-train-label.cto-derailed {
+	border-left-color: #ff3b30;
+	background: rgba(90, 14, 12, 0.88);
+}
+
+.cto-train-label.cto-derailed::after {
+	content: "derailed";
+	color: #ffb4ae;
+	font-weight: 500;
+}
