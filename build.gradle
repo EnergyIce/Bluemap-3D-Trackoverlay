@@ -48,6 +48,16 @@ dependencies {
 
     // BlueMap API is provided by the BlueMap mod at runtime
     compileOnly("de.bluecolored:bluemap-api:${bluemap_api_version}")
+
+    testImplementation("de.bluecolored:bluemap-api:${bluemap_api_version}")
+    testImplementation(platform("org.junit:junit-bom:5.11.4"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
+    systemProperty 'trackoverlay.testOutput', layout.buildDirectory.dir('test-overlay').get().asFile.absolutePath
 }
 
 var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
