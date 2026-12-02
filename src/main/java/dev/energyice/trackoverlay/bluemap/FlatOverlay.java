@@ -42,10 +42,29 @@ public final class FlatOverlay {
 
 	public static final String STATION_ICON = WebOverlay.ASSET_PATH + "station.svg";
 
-	private final boolean customIcons;
+	/**
+	 * @param trackColor 'network' or a CSS color
+	 * @param customIcons whether the bundled station icon was installed into the webroot
+	 */
+	public record Settings(String trackColor, int trackWidth, boolean stations, boolean trains, int trainWidth,
+						   boolean defaultHidden, boolean customIcons) {
 
-	public FlatOverlay(boolean customIcons) {
-		this.customIcons = customIcons;
+		public static Settings fromConfig(boolean customIcons) {
+			return new Settings(
+				OverlayConfig.FLAT_TRACK_COLOR.get(),
+				OverlayConfig.FLAT_TRACK_WIDTH.get(),
+				OverlayConfig.FLAT_STATIONS.get(),
+				OverlayConfig.FLAT_TRAINS.get(),
+				OverlayConfig.FLAT_TRAIN_WIDTH.get(),
+				OverlayConfig.FLAT_DEFAULT_HIDDEN.get(),
+				customIcons);
+		}
+	}
+
+	private final Settings settings;
+
+	public FlatOverlay(Settings settings) {
+		this.settings = settings;
 	}
 
 	// ------------------------------------------------------------------------------------------------------------
@@ -53,9 +72,9 @@ public final class FlatOverlay {
 	// ------------------------------------------------------------------------------------------------------------
 
 	public void updateTracks(Map<String, List<BlueMapMap>> mapsByDim, TrackSnapshot snapshot) {
-		String colorSetting = OverlayConfig.FLAT_TRACK_COLOR.get().trim();
+		String colorSetting = settings.trackColor().trim();
 		Color fixedColor = colorSetting.equalsIgnoreCase("network") ? null : parseColor(colorSetting);
-		int width = OverlayConfig.FLAT_TRACK_WIDTH.get();
+		int width = settings.trackWidth();
 
 		mapsByDim.forEach((dim, maps) -> {
 			TrackLayer layer = snapshot.dimensions().get(dim);
@@ -100,9 +119,9 @@ public final class FlatOverlay {
 	// ------------------------------------------------------------------------------------------------------------
 
 	public void updateLive(Map<String, List<BlueMapMap>> mapsByDim, LiveSnapshot snapshot) {
-		boolean showTrains = OverlayConfig.FLAT_TRAINS.get();
-		boolean showStations = OverlayConfig.FLAT_STATIONS.get();
-		int trainWidth = OverlayConfig.FLAT_TRAIN_WIDTH.get();
+		boolean showTrains = settings.trains();
+		boolean showStations = settings.stations();
+		int trainWidth = settings.trainWidth();
 
 		mapsByDim.forEach((dim, maps) -> {
 			LiveLayer layer = snapshot.dimensions().get(dim);
@@ -189,7 +208,7 @@ public final class FlatOverlay {
 				+ (station.presentTrain() != null ? "<br>Train: " + escape(station.presentTrain()) : ""))
 			.styleClasses("cto-station")
 			.listed(true);
-		if (customIcons)
+		if (settings.customIcons())
 			b.icon(STATION_ICON, 12, 12);
 		else
 			b.defaultIcon();
@@ -198,20 +217,20 @@ public final class FlatOverlay {
 
 	// ------------------------------------------------------------------------------------------------------------
 
-	private static MarkerSet trackSet(BlueMapMap map) {
+	private MarkerSet trackSet(BlueMapMap map) {
 		return map.getMarkerSets().computeIfAbsent(TRACK_SET, k -> MarkerSet.builder()
 			.label("Create Tracks")
 			.toggleable(true)
-			.defaultHidden(OverlayConfig.FLAT_DEFAULT_HIDDEN.get())
+			.defaultHidden(settings.defaultHidden())
 			.sorting(100)
 			.build());
 	}
 
-	private static MarkerSet trainSet(BlueMapMap map) {
+	private MarkerSet trainSet(BlueMapMap map) {
 		return map.getMarkerSets().computeIfAbsent(TRAIN_SET, k -> MarkerSet.builder()
 			.label("Create Trains")
 			.toggleable(true)
-			.defaultHidden(OverlayConfig.FLAT_DEFAULT_HIDDEN.get())
+			.defaultHidden(settings.defaultHidden())
 			.sorting(101)
 			.build());
 	}

@@ -59,7 +59,7 @@ public final class OverlayService {
 	private void onBlueMapEnable(BlueMapAPI api) {
 		this.api = api;
 		boolean assets = OverlayConfig.WEB_INSTALL_SCRIPT.get();
-		this.flat = OverlayConfig.FLAT_ENABLED.get() ? new FlatOverlay(assets) : null;
+		this.flat = OverlayConfig.FLAT_ENABLED.get() ? new FlatOverlay(FlatOverlay.Settings.fromConfig(assets)) : null;
 		this.web = OverlayConfig.WEB_ENABLED.get() ? new WebOverlay(api.getWebApp()) : null;
 		if (assets)
 			WebOverlay.installAssets(api.getWebApp());
