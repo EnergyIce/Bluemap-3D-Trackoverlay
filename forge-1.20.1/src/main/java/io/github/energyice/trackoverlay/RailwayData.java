@@ -23,6 +23,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 //Create's railways as plain data for the map, keyed by dimension id. Read on the server thread, the records are
 // immutable so the writer thread can take them from there.
@@ -143,9 +144,20 @@ final class RailwayData {
         return points.size() < 2 ? null : new Path(flatten(points), tilted ? flatten(normals) : null);
     }
 
+    //Whether each train last drove towards its last carriage, kept while it stands. Server thread only.
+    private static final Map<UUID, Boolean> drivenBackwards = new HashMap<>();
+
+    //Which way the train really goes. Create's currentlyBackwards is only set while it navigates to a station: a train
+    // driven by hand keeps whatever its last trip left there. Only a train that hasn't moved yet falls back to it.
+    private static boolean backwards(com.simibubi.create.content.trains.entity.Train train) {
+        if (train.speed != 0) drivenBackwards.put(train.id, train.speed < 0);
+        return drivenBackwards.getOrDefault(train.id, train.currentlyBackwards);
+    }
+
     //Trains and stations right now. bounds: the measured carriages (null for none).
     static Map<String, Live> live(MinecraftServer server, CarriageBounds bounds) {
         Map<String, List<Train>> trains = new HashMap<>();
+        drivenBackwards.keySet().retainAll(Create.RAILWAYS.trains.keySet());
         for (var train : Create.RAILWAYS.trains.values()) {
             if (train.invalid) continue;
             String dimension = null;
@@ -164,7 +176,7 @@ final class RailwayData {
             boolean signal = TrainInfo.lines(server, train, info);
             trains.computeIfAbsent(dimension, d -> new ArrayList<>()).add(new Train(train.id.toString(),
                     train.name == null ? "Train" : train.name.getString(), MapColours.index(train.mapColorIndex),
-                    train.derailed, train.currentlyBackwards, signal, List.copyOf(info), List.copyOf(carriages)));
+                    train.derailed, backwards(train), signal, List.copyOf(info), List.copyOf(carriages)));
         }
 
         Map<String, List<Station>> stations = new HashMap<>();
