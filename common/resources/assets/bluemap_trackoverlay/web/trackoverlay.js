@@ -33,6 +33,15 @@
 	const TRACK_BORDER = 0.125, BORDER_HEIGHT = 0.6;
 	// Beyond BlueMap's hi-res tiles: blocks plus share of the distance things on the track are drawn closer
 	const PULL_BLOCKS = 1.5, PULL_SHARE = 0.004, HIRES_TILE = 32;
+	// Following a train: the 3D views turn into a chase camera behind its leading carriage closer than CHASE_ENTER
+	// blocks, and back out past CHASE_LEAVE. A double click zooms to CHASE_DISTANCE; it stays at least CHASE_MIN back.
+	// Chase angle from straight down (about 20 degrees above the horizon), and how high above the track the camera
+	// aims, normally and when chasing.
+	const CHASE_ENTER = 40, CHASE_LEAVE = 55, CHASE_DISTANCE = 22, CHASE_MIN = 10, CHASE_ANGLE = 1.2, MIN_CHASE_ANGLE = 0.35;
+	const FOLLOW_LIFT = BOX_HEIGHT / 2, CHASE_LIFT = 3;
+	// Seconds for the heading to follow curves, for sliding between whole train and leading carriage, for swinging
+	// back behind the train, and milliseconds a look around is kept before that
+	const HEADING_TIME = 0.35, BLEND_TIME = 0.4, RECENTER_TIME = 0.6, LOOK_HOLD = 2500, ZOOM_TIME = 600;
 
 	class TrainMap {
 		constructor(app) {
@@ -80,6 +89,14 @@
 			this.tooltip.className = "bm-marker-labelpopup";
 			this.tooltip.style.cssText = "position:absolute;z-index:100;pointer-events:none;display:none;white-space:nowrap;";
 			document.addEventListener("mousemove", e => this.hover(e));
+
+			// Clicking a train follows it (see followFrame)
+			this.follow = null;
+			this.trains.add(this.clickCatcher());
+			this.chip = this.followChip();
+			document.addEventListener("keydown", e => {
+				if (e.key === "Escape" && this.follow) this.stopFollow();
+			});
 
 			app.events.addEventListener("bluemapRenderFrame", () => this.onFrame());
 			app.events.addEventListener("bluemapMapChanged", () => this.reset());
@@ -140,6 +157,7 @@
 		reset() {
 			for (const group of [this.flatTracks, this.solidTracks]) this.clear(group, true);
 			for (const id of [...this.state.keys()]) this.removeTrain(id);
+			this.stopFollow();
 			this.updateStations([]);
 			this.mapId = null;
 			this.trackVersion = null;
@@ -338,6 +356,7 @@
 			for (const slot of train.models) this.dropModel(slot);
 			train.models = [];
 			this.state.delete(id);
+			if (this.follow && this.follow.id === id) this.stopFollow();
 		}
 
 		// Anchors moving from the previous update to the newest over one update interval
@@ -368,9 +387,188 @@
 				if (now - train.start < this.interval || train.data.derailed) moving = true;
 				this.placeFlat(train, anchors, now, flat && style.flat);
 				this.placeSolid(train, anchors, !flat && style.view3d);
+				if (this.follow && this.follow.id === train.data.id) this.followFrame(train, anchors, now, flat);
 			}
-			if (moving) this.viewer.redraw();
+			if (moving || this.follow) this.viewer.redraw();
 		}
+
+		// ---------------------------------------------------------------------------------------------------
+		// Following a train
+		// ---------------------------------------------------------------------------------------------------
+
+		// An object in the marker scene that BlueMap's click handling (MapViewer.handleMapInteraction) finds wherever
+		// the hover box would show a train, so a click or tap on a train follows it instead of opening BlueMap's
+		// block popup. A double click also zooms in.
+		clickCatcher() {
+			const THREE = this.THREE;
+			const catcher = new THREE.Object3D();
+			// Like the hover box, also through terrain in front: BlueMap lets clicks through to objects drawn on top
+			catcher.material = {depthTest: false};
+			catcher.raycast = (raycaster, hits) => {
+				const root = this.viewer.rootElement;
+				if (!root) return;
+				const rect = root.getBoundingClientRect(), camera = this.viewer.camera, ray = raycaster.ray;
+				const v = ray.origin.clone().addScaledVector(ray.direction, 16).project(camera);
+				const pick = this.pickAt([(v.x + 1) / 2 * rect.width, (1 - v.y) / 2 * rect.height], rect);
+				if (pick && pick.train) hits.push({distance: camera.position.distanceTo(pick.point), point: pick.point,
+					object: catcher, train: pick.train});
+			};
+			catcher.onClick = ({data, intersection}) => {
+				this.startFollow(intersection.train, data && data.doubleTap);
+				return true;
+			};
+			return catcher;
+		}
+
+		// "Following <name>" at the bottom of the map, with a button to stop, in BlueMap's theme colours
+		followChip() {
+			const chip = document.createElement("div");
+			chip.style.cssText = "position:absolute;z-index:100;left:50%;bottom:1em;transform:translateX(-50%);display:none;" +
+				"align-items:center;gap:0.5em;padding:0.35em 0.4em 0.35em 0.8em;border-radius:0.3em;white-space:nowrap;" +
+				"background-color:var(--theme-bg, #181818);color:var(--theme-fg, #fff);box-shadow:1px 1px 3px #0008;" +
+				"font-size:0.9em;pointer-events:auto;user-select:none;";
+			const label = document.createElement("span");
+			const stop = document.createElement("button");
+			stop.textContent = "✕";
+			stop.title = "Stop following (Esc)";
+			stop.style.cssText = "border:none;background:none;color:inherit;font:inherit;cursor:pointer;padding:0 0.3em;line-height:1;";
+			stop.addEventListener("click", () => this.stopFollow());
+			chip.append(label, stop);
+			chip.userData = {label};
+			return chip;
+		}
+
+		startFollow(id, zoom) {
+			const train = this.state.get(id), cm = this.viewer.controlsManager;
+			if (!train || !cm) return;
+			// BlueMap follows one thing at a time: a player, or now this train
+			if (cm.controls && cm.controls.stopFollowingPlayerMarker) cm.controls.stopFollowingPlayerMarker();
+			if (!this.follow || this.follow.id !== id) {
+				this.follow = {id, time: null, written: null, chase: false, blend: 0, along: 0.5, yaw: null,
+					yawOffset: 0, pitchOffset: 0, lastLook: -Infinity, wroteRotation: null, wroteAngle: null, ground: null, zoom: null};
+			}
+			if (zoom) {
+				const flat = this.app.appState.controls.state === "flat";
+				this.follow.zoom = {from: cm.distance, to: flat ? Math.max(cm.distance * 0.25, 5) : Math.min(cm.distance, CHASE_DISTANCE),
+					start: performance.now()};
+			}
+			const name = (train.data.info || []).find(line => line[1] === "name");
+			const label = this.chip.userData.label;
+			label.replaceChildren("Following ", Object.assign(document.createElement("b"), {textContent: name ? name[0] : id}));
+			const container = document.getElementById("map-container") || this.viewer.rootElement;
+			if (container && this.chip.parentNode !== container) container.appendChild(this.chip);
+			this.chip.style.display = "flex";
+			this.tooltip.style.display = "none";
+			this.viewer.redraw();
+		}
+
+		stopFollow() {
+			this.follow = null;
+			if (this.chip) this.chip.style.display = "none";
+		}
+
+		// Keeps the followed train in the middle of the screen. Panning the map stops following, as with BlueMap's
+		// players. In the 3D views, close up, the camera moves behind the leading carriage and faces the way it
+		// goes, like a chase camera in a racing game: turning and tilting still look around, and after a moment
+		// without that the camera swings back behind the train.
+		followFrame(train, anchors, now, flat) {
+			const f = this.follow, cm = this.viewer.controlsManager, controls = cm && cm.controls;
+			const dt = f.time === null ? 0 : Math.min(0.1, (now - f.time) / 1000);
+			f.time = now;
+			if (anchors.length === 0) return;
+			if (this.app.appState.controls.state === "free" || (controls && controls.data && controls.data.followingPlayer)) {
+				this.stopFollow();
+				return;
+			}
+			// Switching between views: BlueMap animates the camera without controls, wait for it
+			if (!controls) {
+				f.written = f.wroteRotation = null;
+				return;
+			}
+			const position = cm.position;
+			if (f.written && (Math.abs(position.x - f.written[0]) > 1e-4 || Math.abs(position.z - f.written[1]) > 1e-4)) {
+				this.stopFollow();
+				return;
+			}
+			if (f.zoom) {
+				const p = Math.min(1, (now - f.zoom.start) / ZOOM_TIME), e = p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p);
+				cm.distance = f.zoom.from + (f.zoom.to - f.zoom.from) * e;
+				if (p >= 1) f.zoom = null;
+			}
+
+			const wasChasing = f.chase;
+			f.chase = !flat && cm.ortho === 0 && cm.distance < (f.chase ? CHASE_LEAVE : CHASE_ENTER);
+			const ease = time => dt > 0 ? 1 - Math.exp(-dt / time) : 0;
+			// Heading of the leading carriage, smoothed through curves and when the train turns around
+			const head = train.data.backwards ? anchors.length - 1 : 0, a = anchors[head], sign = train.data.backwards ? -1 : 1;
+			const dx = (a[0] - a[3]) * sign, dz = (a[2] - a[5]) * sign;
+			if (Math.hypot(dx, dz) > 1e-3) {
+				const yaw = Math.atan2(dx, -dz); // BlueMap's rotation: 0 looks north (-z)
+				f.yaw = f.yaw === null ? yaw : wrapAngle(f.yaw + wrapAngle(yaw - f.yaw) * ease(HEADING_TIME));
+			}
+			if (f.chase && !wasChasing) {
+				// Start from where the camera looks now and swing round from there
+				f.yawOffset = f.yaw === null ? 0 : wrapAngle(cm.rotation - f.yaw);
+				f.pitchOffset = cm.angle - CHASE_ANGLE;
+				f.lastLook = -Infinity;
+				f.wroteRotation = null;
+				f.ground = null;
+			}
+			// Slides along the train between its middle and its leading carriage, so nothing jumps
+			const chase = f.chase ? 1 : 0;
+			f.blend = dt > 0 ? f.blend + (chase - f.blend) * ease(BLEND_TIME) : chase;
+			const along = f.chase ? (train.data.backwards ? 1 : 0) : 0.5;
+			f.along += (along - f.along) * ease(BLEND_TIME);
+			const target = pointAlong(anchors, f.along);
+			target[1] += flat ? 0 : FOLLOW_LIFT + (CHASE_LIFT - FOLLOW_LIFT) * f.blend;
+
+			if (f.chase && f.yaw !== null) {
+				// Not into the train: BlueMap eases back out like at its own zoom limits
+				if (cm.distance < CHASE_MIN) cm.distance += (CHASE_MIN - cm.distance) * ease(0.15);
+				// What the user turned or tilted since the last frame stays, relative to the train
+				if (f.wroteRotation !== null) {
+					const turned = wrapAngle(cm.rotation - f.wroteRotation), tilted = cm.angle - f.wroteAngle;
+					if (Math.abs(turned) > 1e-5 || Math.abs(tilted) > 1e-5) {
+						f.yawOffset = wrapAngle(f.yawOffset + turned);
+						f.pitchOffset += tilted;
+						f.lastLook = now;
+					}
+				}
+				if (now - f.lastLook > LOOK_HOLD) {
+					const keep = 1 - ease(RECENTER_TIME);
+					f.yawOffset *= keep;
+					f.pitchOffset *= keep;
+				}
+				const maxAngle = Math.min(Math.PI / 2 - 0.01, maxPerspectiveAngle(cm.distance));
+				let angle = Math.max(0.05, Math.min(maxAngle, CHASE_ANGLE + f.pitchOffset));
+				f.pitchOffset = angle - CHASE_ANGLE;
+				const rotation = wrapAngle(f.yaw + f.yawOffset);
+				// Keep the camera above the ground behind the train by looking down more steeply where it rises
+				const map = this.viewer.map;
+				if (map && map.terrainHeightAt) {
+					const back = Math.sin(angle) * cm.distance;
+					const ground = map.terrainHeightAt(target[0] - Math.sin(rotation) * back, target[2] + Math.cos(rotation) * back);
+					let limit = Math.PI / 2;
+					if (Number.isFinite(ground)) {
+						const need = (ground + 1.5 - target[1]) / Math.max(cm.distance, 1e-3);
+						limit = need >= 1 ? MIN_CHASE_ANGLE : need <= -1 ? Math.PI / 2 : Math.max(MIN_CHASE_ANGLE, Math.acos(need));
+					}
+					f.ground = f.ground === null ? limit : f.ground + (limit - f.ground) * ease(0.25);
+					angle = Math.min(angle, f.ground);
+				}
+				cm.rotation = rotation;
+				cm.angle = angle;
+				f.wroteRotation = cm.rotation;
+				f.wroteAngle = cm.angle;
+			} else {
+				f.wroteRotation = null;
+			}
+
+			position.set(target[0], target[1], target[2]);
+			f.written = [position.x, position.z];
+			cm.updateCamera();
+		}
+
 
 		// Create's sprites, placed the way its train map does it (TrainMapManager): per carriage a row of 16x16
 		// segments stepping along one of 8 directions, one sprite pixel per block
@@ -687,50 +885,69 @@
 		// Hover box: what Create's map tells about the train or station under the mouse
 		// ---------------------------------------------------------------------------------------------------
 
-		hover(event) {
-			const root = this.viewer.rootElement, style = this.style;
+		// The train or station at a point on the map (pixels from its top left; rect: the map's element), or null:
+		// {lines, train, point} or {lines, station}. lines: what the hover box shows, null if nothing.
+		pickAt(mouse, rect) {
+			const style = this.style;
 			const flat = this.app.appState.controls.state === "flat";
+			if (!style || !(flat ? style.flat : style.view3d)) return null;
+			const camera = this.viewer.camera, now = performance.now();
+			// Not for points right at the camera (say a carriage under a chase camera): they'd land far off screen
+			const toScreen = (x, y, z) => {
+				const v = new this.THREE.Vector3(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+				if (v.z > -1) return null;
+				v.applyMatrix4(camera.projectionMatrix);
+				return v.z < -1 || v.z > 1 ? null : [(v.x + 1) / 2 * rect.width, (1 - v.y) / 2 * rect.height];
+			};
+			// How far past its reach the mouse is: carriages along the line between their anchors, stations
+			// around their arrow; the nearest wins
+			let best = null, bestDistance = 0;
+			const consider = (distance, what) => {
+				if (distance <= bestDistance) {
+					best = what;
+					bestDistance = distance;
+				}
+			};
+			if (shown(this.trains)) {
+				const up = new this.THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+				for (const train of this.state.values()) {
+					for (const a of this.anchorsAt(train, now)) {
+						const lift = flat ? 0 : BOX_HEIGHT / 2;
+						const p = toScreen(a[0], a[1] + lift, a[2]), q = toScreen(a[3], a[4] + lift, a[5]);
+						const mid = [(a[0] + a[3]) / 2, (a[1] + a[4]) / 2 + lift, (a[2] + a[5]) / 2];
+						const m = toScreen(...mid), mUp = toScreen(mid[0] + up.x, mid[1] + up.y, mid[2] + up.z);
+						if (!p || !q || !m || !mUp) continue;
+						// Size of a block on screen at the carriage's middle
+						const perBlock = Math.hypot(m[0] - mUp[0], m[1] - mUp[1]);
+						consider(segmentDistance(mouse, p, q) - Math.max(8, perBlock * 3), {lines: train.data.info || null,
+							train: train.data.id, point: new this.THREE.Vector3(...mid)});
+					}
+				}
+			}
+			if (shown(this.stations)) {
+				for (const mesh of this.stations.children) {
+					const station = mesh.userData.station, c = mesh.position;
+					if (!station) continue;
+					const p = toScreen(c.x, c.y, c.z), px = toScreen(c.x + 1, c.y, c.z), pz = toScreen(c.x, c.y, c.z + 1);
+					if (!p || !px || !pz) continue;
+					const perBlock = Math.max(Math.hypot(px[0] - p[0], px[1] - p[1]), Math.hypot(pz[0] - p[0], pz[1] - p[1]));
+					consider(Math.hypot(mouse[0] - p[0], mouse[1] - p[1]) - Math.max(8, perBlock * 3),
+						{lines: [[station.name, "name"]], station: station.id});
+				}
+			}
+			return best;
+		}
+
+		hover(event) {
+			const root = this.viewer.rootElement;
 			let best = null;
-			if (root && style && root.contains(event.target) && (flat ? style.flat : style.view3d)) {
-				const rect = root.getBoundingClientRect(), camera = this.viewer.camera, now = performance.now();
-				const mouse = [event.clientX - rect.left, event.clientY - rect.top];
-				const toScreen = (x, y, z) => {
-					const v = new this.THREE.Vector3(x, y, z).project(camera);
-					return v.z < -1 || v.z > 1 ? null : [(v.x + 1) / 2 * rect.width, (1 - v.y) / 2 * rect.height];
-				};
-				// How far past its reach the mouse is: carriages along the line between their anchors, stations
-				// around their arrow; the nearest wins
-				let bestDistance = 0;
-				const consider = (distance, what) => {
-					if (distance <= bestDistance) {
-						best = what;
-						bestDistance = distance;
-					}
-				};
-				if (shown(this.trains)) {
-					for (const train of this.state.values()) {
-						if (!train.data.info) continue;
-						for (const a of this.anchorsAt(train, now)) {
-							const lift = flat ? 0 : BOX_HEIGHT / 2;
-							const p = toScreen(a[0], a[1] + lift, a[2]), q = toScreen(a[3], a[4] + lift, a[5]);
-							if (!p || !q) continue;
-							const span = Math.hypot(a[0] - a[3], a[1] - a[4], a[2] - a[5]);
-							const perBlock = span > 1 ? Math.hypot(p[0] - q[0], p[1] - q[1]) / span : 0;
-							consider(segmentDistance(mouse, p, q) - Math.max(8, perBlock * 3), {lines: train.data.info});
-						}
-					}
+			if (root && root.contains(event.target)) {
+				const rect = root.getBoundingClientRect();
+				best = this.pickAt([event.clientX - rect.left, event.clientY - rect.top], rect);
+				if (best && best.train && best.lines && !(this.follow && this.follow.id === best.train)) {
+					best = {...best, lines: [...best.lines, ["Click to follow", "hint"]]};
 				}
-				if (shown(this.stations)) {
-					for (const mesh of this.stations.children) {
-						const station = mesh.userData.station, c = mesh.position;
-						if (!station) continue;
-						const p = toScreen(c.x, c.y, c.z), px = toScreen(c.x + 1, c.y, c.z), pz = toScreen(c.x, c.y, c.z + 1);
-						if (!p || !px || !pz) continue;
-						const perBlock = Math.max(Math.hypot(px[0] - p[0], px[1] - p[1]), Math.hypot(pz[0] - p[0], pz[1] - p[1]));
-						consider(Math.hypot(mouse[0] - p[0], mouse[1] - p[1]) - Math.max(8, perBlock * 3),
-							{lines: [[station.name, "name"]], station: station.id});
-					}
-				}
+				if (best && !best.lines) best = null;
 			}
 
 			const hovered = best && best.station ? best.station : null;
@@ -753,6 +970,7 @@
 					const element = document.createElement(role === "name" ? "b" : "div");
 					element.textContent = line;
 					if (role === "warning") element.style.color = "#ffae60";
+					if (role === "hint") element.style.cssText = "color:var(--theme-fg-light, #aaa);font-size:0.85em;";
 					children.push(element);
 					if (role === "name" && best.lines.length > 1) children.push(document.createElement("hr"));
 				}
@@ -863,6 +1081,24 @@
 
 	function mod(a, n) {
 		return ((a % n) + n) % n;
+	}
+
+	// An angle in radians as -pi to pi
+	function wrapAngle(a) {
+		return mod(a + Math.PI, Math.PI * 2) - Math.PI;
+	}
+
+	// BlueMap's steepest perspective angle for a camera distance (MapControls.getMaxPerspectiveAngleForDistance)
+	function maxPerspectiveAngle(distance) {
+		return Math.min(Math.PI / 2, Math.max(0, (1 - Math.sqrt(Math.max(distance - 5, 0.001) * 0.0005)) * Math.PI / 2));
+	}
+
+	// A point along a train through its carriages' middles: 0 the first carriage, 1 the last, 0.5 halfway
+	function pointAlong(anchors, s) {
+		const mids = anchors.map(a => [(a[0] + a[3]) / 2, (a[1] + a[4]) / 2, (a[2] + a[5]) / 2]);
+		if (mids.length === 1) return mids[0];
+		const t = Math.max(0, Math.min(1, s)) * (mids.length - 1), i = Math.min(mids.length - 2, Math.floor(t)), k = t - i;
+		return [0, 1, 2].map(j => mids[i][j] + (mids[i + 1][j] - mids[i][j]) * k);
 	}
 
 	function normalize(v) {

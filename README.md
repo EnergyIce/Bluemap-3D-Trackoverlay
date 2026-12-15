@@ -20,6 +20,7 @@ The overlay looks like Create's own train map, so it reads the same in game and 
 ## Features
 
 - **Hovering** a train shows what Create's map shows about it (name, owner, destination, signal and fuel state, warnings), in BlueMap's label style. Hovering a station shows its name.
+- **Following**: clicking a train follows it, keeping it in the middle of the screen; double-clicking also zooms in. In the 3D view, zoomed in close, the camera moves behind the leading carriage and faces the way the train goes, like a chase camera in a racing game. Turning and tilting the view still look around, and after a moment the camera swings back behind the train. Dragging the map, the ✕ at the bottom or Esc stops following.
 - **Search**: trains and stations are listed in BlueMap's marker menu and found by its search.
 - The marker menu switches tracks, trains and stations on and off separately.
 - Trains move smoothly between updates.
