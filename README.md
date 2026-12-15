@@ -56,6 +56,8 @@ The overlay and Distant Trains talk through Distant Trains Link (`distanttrains_
 
 - Full-detail carriages only show in BlueMap's high-detail area; further out they are boxes. Parts drawn by block entity renderers are frozen in place.
 - On NeoForge 1.21.1 there are no full-detail carriages yet, as Distant Trains isn't available there.
+- Following a train through a tunnel, the chase camera stays above the ground, so it looks down on the terrain over the train instead of at the train.
+- When following stops, the view drops to the ground like after following a player in BlueMap, which is a jump on a high viaduct.
 
 ## Building
 
@@ -68,7 +70,13 @@ The overlay and Distant Trains talk through Distant Trains Link (`distanttrains_
 | `forge-1.20.1` | `forge-1.20.1/build/libs/`, with Distant Trains Link inside |
 | `neoforge-1.21.1` | `neoforge-1.21.1/build/libs/` |
 
-The Gradle wrapper sets up the JDKs by itself. The web script in `common/` is shared by both versions.
+The Gradle wrapper sets up the JDKs by itself (Java 17 for Forge 1.20.1 and `link`, Java 21 for NeoForge 1.21.1), downloading them through foojay.io. Where that site can't be reached, install both JDKs and point Gradle at them:
+
+```sh
+./gradlew build -Porg.gradle.java.installations.paths=/path/to/jdk-17,/path/to/jdk-21 -Porg.gradle.java.installations.auto-download=false
+```
+
+The web script in `common/` is shared by both versions. Each server start copies it into BlueMap's web root, under an address that changes with its contents, so browsers load a new version without a cache refresh. To try it without a server, serve BlueMap's web app (`webapp.zip` inside any BlueMap jar) with a test map and fake `tracks.json` / `live.json` files.
 
 `link/` is a copy of `link/` in [distant-trains](https://github.com/EnergyIce/distant-trains), the shared part both mods bundle. Forge loads whichever copy has the higher version, so a change to it goes into both repositories, with `link_version` raised in both.
 
