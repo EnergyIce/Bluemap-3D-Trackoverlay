@@ -76,7 +76,7 @@ The Gradle wrapper sets up the JDKs by itself (Java 17 for Forge 1.20.1 and `lin
 ./gradlew build -Porg.gradle.java.installations.paths=/path/to/jdk-17,/path/to/jdk-21 -Porg.gradle.java.installations.auto-download=false
 ```
 
-The web script in `common/` is shared by both versions. Each server start copies it into BlueMap's web root, under an address that changes with its contents, so browsers load a new version without a cache refresh. To try it without a server, serve BlueMap's web app (`webapp.zip` inside any BlueMap jar) with a test map and fake `tracks.json` / `live.json` files.
+The web script in `common/` is shared by both versions. Each server start copies it into BlueMap's web root, under an address that changes with its contents, so browsers load a new version without a cache refresh. To try it without a server, `tools/web-test/` serves BlueMap's web app with a test map and a moving train, and drives it in a headless browser; see the top of `server.py`.
 
 `link/` is a copy of `link/` in [distant-trains](https://github.com/EnergyIce/distant-trains), the shared part both mods bundle. Forge loads whichever copy has the higher version, so a change to it goes into both repositories, with `link_version` raised in both.
 
