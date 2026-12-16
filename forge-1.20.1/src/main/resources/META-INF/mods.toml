@@ -8,6 +8,7 @@ modId = "bluemap_trackoverlay"
 version = "${file.jarVersion}"
 displayName = "BlueMap Create Track Overlay"
 authors = "EnergyIce"
+logoFile = "icon.png"
 # A server mod, players don't need it (also works in singleplayer)
 displayTest = "IGNORE_ALL_VERSION"
 description = '''

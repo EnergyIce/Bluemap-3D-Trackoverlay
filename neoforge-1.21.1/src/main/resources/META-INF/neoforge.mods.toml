@@ -8,6 +8,7 @@ modId = "bluemap_trackoverlay"
 version = "${file.jarVersion}"
 displayName = "BlueMap Create Track Overlay"
 authors = "EnergyIce"
+logoFile = "icon.png"
 description = '''
 Create's tracks, trains and stations on BlueMap's web map.
 '''
