@@ -44,7 +44,7 @@ public final class BlueMapTrains {
 
     private final MinecraftServer server;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "BlueMap Create Track Overlay");
+        Thread thread = new Thread(runnable, "Create: Bluemap 3D Trackoverlay");
         thread.setDaemon(true);
         return thread;
     });

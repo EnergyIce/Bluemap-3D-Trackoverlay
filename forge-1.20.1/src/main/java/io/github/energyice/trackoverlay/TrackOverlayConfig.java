@@ -67,10 +67,10 @@ public final class TrackOverlayConfig {
                 "Carriages measured per tick, the first ones after a start take a moment each.");
         public final ConfigBool fullDetail = b(true, "fullDetail",
                 "In BlueMap's high-detail area, draw carriages with their real blocks instead of boxes.",
-                "Baked once per carriage by a player's client with Distant Trains, the way it draws them in game.");
+                "Baked once per carriage by a player's client with Create: Distant Trains, the way it draws them in game.");
         public final ConfigInt modelPermission = i(0, 0, 4, "modelPermissionLevel",
                 "Permission level a player needs for the server to take carriage models from their client.",
-                "Models show on the public map as sent: raise this if you don't trust every player with Distant Trains.");
+                "Models show on the public map as sent: raise this if you don't trust every player with Create: Distant Trains.");
 
         @Override
         public String getName() {

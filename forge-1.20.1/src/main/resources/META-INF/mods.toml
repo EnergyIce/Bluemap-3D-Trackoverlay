@@ -6,13 +6,13 @@ issueTrackerURL = "https://github.com/EnergyIce/Bluemap-3D-Trackoverlay/issues"
 [[mods]]
 modId = "bluemap_trackoverlay"
 version = "${file.jarVersion}"
-displayName = "BlueMap Create Track Overlay"
+displayName = "Create: Bluemap 3D Trackoverlay"
 authors = "EnergyIce"
 logoFile = "icon.png"
 # A server mod, players don't need it (also works in singleplayer)
 displayTest = "IGNORE_ALL_VERSION"
 description = '''
-Create's tracks, trains and stations on BlueMap's web map. Players with Distant Trains bake carriages in full detail for it.
+Create's tracks, trains and stations on BlueMap's web map. Players with Create: Distant Trains bake carriages in full detail for it.
 '''
 
 [[dependencies.bluemap_trackoverlay]]

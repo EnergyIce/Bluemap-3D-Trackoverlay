@@ -1,15 +1,15 @@
 /*
- * BlueMap Create Track Overlay: Create's railways on BlueMap.
+ * Create: Bluemap 3D Trackoverlay: Create's railways on BlueMap.
  *
- * Loaded into BlueMap's web app by the BlueMap Create Track Overlay mod, which writes assets/bluemap_trackoverlay/data/<map>/tracks.json
+ * Loaded into BlueMap's web app by the Create: Bluemap 3D Trackoverlay mod, which writes assets/bluemap_trackoverlay/data/<map>/tracks.json
  * and live.json. Two looks, both switchable in the server config:
  *  - flat view: Create's train map art. Tracks as white lines with a black border, one pixel per block, trains as
  *    Create's own sprites in their map colours (trainmap_sprite_sheet.png, copied from Create by the mod).
  *  - 3D views: tracks as white bars with black borders, carriages as boxes like the mod draws them in game: white
  *    roof, walls in the train's map colour, outlined in its dark colour, measured to the carriage's blocks where the
  *    server knows them. Inside BlueMap's hi-res area carriages show with their real blocks instead, once a player's
- *    client with Distant Trains has baked them the way the game draws them (models/<train>-<index>.dtm, see
- *    CarriageModelFormat in Distant Trains Link), lit like BlueMap's tiles by its day/night setting.
+ *    client with Create: Distant Trains has baked them the way the game draws them (models/<train>-<index>.dtm, see
+ *    CarriageModelFormat in Create: Distant Trains Link), lit like BlueMap's tiles by its day/night setting.
  * Stations are Create's station arrows in both, one pixel per block too. Hovering a train or station shows what
  * Create's map tells about it, in BlueMap's label style. Everything hangs in the "Create tracks" / "Create trains" /
  * "Create stations" marker sets, so BlueMap's marker menu switches them; the server adds invisible markers for trains
@@ -1123,7 +1123,7 @@
 			return;
 		}
 		if (attempt < 240) setTimeout(() => boot(attempt + 1), 250);
-		else console.warn("[BlueMap Create Track Overlay] BlueMap web app not found, train map disabled.");
+		else console.warn("[Create: Bluemap 3D Trackoverlay] BlueMap web app not found, train map disabled.");
 	}
 
 	boot();
